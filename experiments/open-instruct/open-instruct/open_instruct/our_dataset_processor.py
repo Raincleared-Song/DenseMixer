@@ -72,27 +72,27 @@ def encode_with_multi_choices_format(example, tokenizer, max_seq_length):
     }
 
 def create_code_w_input_prompt(instruction, input):
-    return f"""
-        Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.
+    return \
+f"""Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.
 
-        ### Instruction:
-        {instruction}
+### Instruction:
+{instruction}
 
-        ### Input:
-        {input}
+### Input:
+{input}
 
-        ### Response:
-    """
+### Response:
+"""
 
 def create_code_prompt(instruction):
-    return f"""
-        Below is an instruction that describes a task. Write a response that appropriately completes the request.
+    return \
+f"""Below is an instruction that describes a task. Write a response that appropriately completes the request.
 
-        ### Instruction:
-        {instruction}
+### Instruction:
+{instruction}
 
-        ### Response:
-    """
+### Response:
+"""
 
 
 def encode_with_input_output_format(example, tokenizer, max_seq_length):

@@ -11,13 +11,17 @@
 #
 
 # Global defaults (overridden by config or CLI if provided)
-USER=${USER:-"xx"}
+set -ex
+USER=${USER:-"scy"}
+DEBUG=${DEBUG:-"0"}
 
-NUM_GPUS=${NUM_GPUS:-2}
-CUDA_DEVICES=${CUDA_DEVICES:-"0,1"}
+NUM_GPUS=${NUM_GPUS:-8}
+CUDA_DEVICES=${CUDA_DEVICES:-"0,1,2,3,4,5,6,7"}
 MIXED_PRECISION=${MIXED_PRECISION:-"bf16"}
 DEEPSPEED_CONFIG_FILE=${DEEPSPEED_CONFIG_FILE:-"configs/ds_configs/stage3_no_offloading_accelerate.conf"}
-DEEPSPEED_PORT=${DEEPSPEED_PORT:-29504}
+DEEPSPEED_PORT=${DEEPSPEED_PORT:-12345}
+WANDB_PROJECT_NAME=${WANDB_PROJECT_NAME:-"olmoe_open_instruct"}
+CONFIG_NAME=${CONFIG_NAME:-"olmoe_7b_a1b_sparse_fmoe"}
 
 # training and eval config
 PER_DEVICE_TRAIN_BATCH_SIZE=${PER_DEVICE_TRAIN_BATCH_SIZE:-4}
@@ -36,6 +40,8 @@ GRADIENT_CKPT=${GRADIENT_CKPT:-"false"}
 
 FREEZE_GATE=${FREEZE_GATE:-"false"}
 
+MOE_MIXER_TOPK=${MOE_MIXER_TOPK:-"-1"}
+
 # # Common options for lora_attn mode
 COMMON_OPTS=""
 
@@ -51,6 +57,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --model)
             MODEL_TYPE="$2"
+            shift 2
+            ;;
+        --config_name)
+            CONFIG_NAME="$2"
             shift 2
             ;;
         --num_gpus)
@@ -121,6 +131,18 @@ while [[ $# -gt 0 ]]; do
             CACHE_DIR="$2"
             shift 2
             ;;
+        --wandb_project_name)
+            WANDB_PROJECT_NAME="$2"
+            shift 2
+            ;;
+        --debug)
+            DEBUG="$2"
+            shift 2
+            ;;
+        --moe_mixer_topk)
+            MOE_MIXER_TOPK="$2"
+            shift 2
+            ;;
         *)
             # Append any unknown arguments to COMMON_OPTS.
             COMMON_OPTS="$COMMON_OPTS $1"
@@ -150,12 +172,8 @@ fi
 if [[ -z "$MODEL_NAME_OR_PATH" ]]; then
     case $MODEL_TYPE in
         olmoe)
-            MODEL_NAME_OR_PATH="allenai/OLMoE-1B-7B-0125"
-            TOKENIZER_NAME="allenai/OLMoE-1B-7B-0125"
-            ;;
-        dense-olmo)
-            MODEL_NAME_OR_PATH="allenai/OLMo-2-1124-7B"
-            TOKENIZER_NAME="allenai/OLMo-2-1124-7B"
+            MODEL_NAME_OR_PATH="/home/test/testdata/models/OLMoE-1B-7B-0125"
+            TOKENIZER_NAME="/home/test/testdata/models/OLMoE-1B-7B-0125-Instruct"
             ;;
         *)
             echo "Warning: Unknown model type provided. Please specify --model_name_or_path manually."
@@ -166,8 +184,8 @@ fi
 
 GRADIENT_ACC_STEPS=$(($TOTAL_BATCH_SIZE / $NUM_GPUS / $PER_DEVICE_TRAIN_BATCH_SIZE))
 
-EXP_NAME="$USER-$MODEL_TYPE-full"
-OUTPUT_DIR="${OUTPUT_BASE_DIR}$MODEL_TYPE-full"
+EXP_NAME="$USER-$MODEL_TYPE-$OUTPUT_SUFFIX"
+OUTPUT_DIR="${OUTPUT_BASE_DIR}$MODEL_TYPE-$OUTPUT_SUFFIX"
 
 # For the test file: if TEST_FILE is set to empty or "None", do not pass the parameter.
 if [ -n "$TEST_FILE" ] && [ "$TEST_FILE" != "None" ]; then
@@ -191,10 +209,6 @@ for var in "${REQUIRED_VARS[@]}"; do
     fi
 done
 
-
-# Export the WandB API key (if needed)
-export WANDB_API_KEY=${WANDB_API_KEY:-"wandb_api_key"}
-
 # Launch training with accelerate
 TRAIN_CMD="CUDA_VISIBLE_DEVICES=${CUDA_DEVICES} accelerate launch \
     --mixed_precision ${MIXED_PRECISION} \
@@ -204,6 +218,8 @@ TRAIN_CMD="CUDA_VISIBLE_DEVICES=${CUDA_DEVICES} accelerate launch \
     --deepspeed_config_file ${DEEPSPEED_CONFIG_FILE} \
     --deepspeed_multinode_launcher standard \
     open_instruct/our_finetune.py \
+    --config_name configs/model_configs/${CONFIG_NAME}.json \
+    --model_type ${MODEL_TYPE} \
     --model_name_or_path ${MODEL_NAME_OR_PATH} \
     --tokenizer_name ${TOKENIZER_NAME} \
     --use_slow_tokenizer False \
@@ -220,7 +236,7 @@ TRAIN_CMD="CUDA_VISIBLE_DEVICES=${CUDA_DEVICES} accelerate launch \
     --num_train_epochs $NUM_TRAIN_EPOCHS \
     --output_dir $OUTPUT_DIR \
     --with_tracking \
-    --report_to wandb \
+    --report_to swanlab \
     --logging_steps 1 \
     --reduce_loss sum \
     --model_revision main \
@@ -237,6 +253,8 @@ TRAIN_CMD="CUDA_VISIBLE_DEVICES=${CUDA_DEVICES} accelerate launch \
     --checkpointing_steps epoch \
     --gradient_checkpointing ${GRADIENT_CKPT}\
     --add_bos \
+    --moe_mixer_topk ${MOE_MIXER_TOPK} \
+    --debug ${DEBUG} \
     ${CACHE_DIR_OPT} \
     ${COMMON_OPTS}"
 
@@ -245,5 +263,15 @@ echo "================== Running Command =================="
 echo "$TRAIN_CMD"
 echo "====================================================="
 
+mkdir -p $OUTPUT_DIR
+
 # Execute the command
-eval $TRAIN_CMD
+if [ $DEBUG -eq 0 ]; then
+    eval $TRAIN_CMD > $OUTPUT_DIR/train.log 2>&1
+else
+    export NCCL_DEBUG=INFO
+    export TORCH_CPP_LOG_LEVEL=INFO
+    export TORCH_DISTRIBUTED_DEBUG=DETAIL
+    export CUDA_LAUNCH_BLOCKING=1
+    eval $TRAIN_CMD
+fi

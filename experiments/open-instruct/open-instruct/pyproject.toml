@@ -7,7 +7,7 @@ requires-python = ">=3.12"
 dependencies = [
     "accelerate>=1.1.1",
     "antlr4-python3-runtime==4.11",
-    "bitsandbytes>=0.44.1",
+    "bitsandbytes",
     "datasets>=3.1.0",
     "deepspeed==0.15.4", # 0.16.0 bugs out https://github.com/microsoft/DeepSpeed/issues/6793
     "hf-transfer>=0.1.8",
@@ -23,7 +23,7 @@ dependencies = [
     "transformers>=4.46.3",
     "vllm==0.6.6.post1",
     "wandb==0.18.1",
-    "rich==14.0.0"
+    "rich"
 ]
 
 [build-system]
